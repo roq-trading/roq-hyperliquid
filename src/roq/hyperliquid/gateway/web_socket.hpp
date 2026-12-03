@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <deque>
 #include <string>
 
 #include "roq/utils/metrics/counter.hpp"
@@ -47,17 +48,17 @@ struct WebSocket final : public Base<WebSocket>, public server::OrderActionStrea
 
   // server::OrderActionStream
 
-  void operator()(Trace<server::oms::OrderActionBatchBegin> const &) override;
-  void operator()(Trace<server::oms::OrderActionBatchCommit> const &) override;
-  void operator()(Trace<server::oms::OrderActionBatchRollback> const &) override;
+  void operator()(Trace<server::oms::Batch> const &) override;
 
   void operator()(Trace<CreateOrder> const &, server::oms::Order const &, server::oms::RefData const &, std::string_view const &request_id) override;
+
   void operator()(
       Trace<ModifyOrder> const &,
       server::oms::Order const &,
       server::oms::RefData const &,
       std::string_view const &request_id,
       std::string_view const &previous_request_id) override;
+
   void operator()(
       Trace<CancelOrder> const &,
       server::oms::Order const &,
@@ -104,6 +105,9 @@ struct WebSocket final : public Base<WebSocket>, public server::OrderActionStrea
 
   void send_ping();
 
+  template <typename Callback>
+  void dispatch_batch(uint8_t user_id, uint32_t batch_id, Callback);
+
   void parse(TraceInfo const &, std::string_view const &message);
 
  private:
@@ -128,6 +132,9 @@ struct WebSocket final : public Base<WebSocket>, public server::OrderActionStrea
   Account &account_;
   Shared &shared_;
   std::chrono::nanoseconds next_ping_ = {};
+  //
+  uint64_t batch_id_ = {};
+  std::deque<std::pair<uint8_t, std::vector<uint64_t>>> batch_orders_;
 };
 
 }  // namespace gateway

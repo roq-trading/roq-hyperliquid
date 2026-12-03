@@ -11,6 +11,7 @@
 #include "roq/create_order.hpp"
 #include "roq/modify_order.hpp"
 
+#include "roq/server/oms/batch.hpp"
 #include "roq/server/oms/order.hpp"
 #include "roq/server/oms/ref_data.hpp"
 
@@ -19,6 +20,9 @@ namespace hyperliquid {
 namespace tools {
 
 struct Encoder final {
+  static std::pair<std::string, std::vector<std::byte>> create_batch(
+      server::oms::Batch const &, std::chrono::milliseconds now_utc, std::chrono::milliseconds expires_after_utc, std::vector<uint64_t> &order_ids);
+
   static std::pair<std::string, std::vector<std::byte>> create_order(
       CreateOrder const &,
       server::oms::Order const &,

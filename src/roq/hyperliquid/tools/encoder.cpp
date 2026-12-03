@@ -132,6 +132,46 @@ auto pack_helper(auto &action, auto now_utc, auto expires_after_utc) {
 
 // === IMPLEMENTATION ===
 
+std::pair<std::string, std::vector<std::byte>> Encoder::create_batch(
+    server::oms::Batch const &batch, std::chrono::milliseconds now_utc, std::chrono::milliseconds expires_after_utc, std::vector<uint64_t> &order_ids) {
+  log::warn("DEBUG batch={}"sv, batch);
+  auto orders = nlohmann::ordered_json();
+  for (auto &item : batch.create_request) {
+    auto &[order, ref_data, create_order, request_id] = item;
+    auto is_buy = is_buy_helper(create_order.side);
+    auto reduce_only = create_order.execution_instructions.has(ExecutionInstruction::DO_NOT_INCREASE);
+    auto cloid = fmt::format("0x{:0>32}"sv, request_id);
+    auto order_type = order_type_helper_2(create_order);
+    auto sz_decimals = utils::decimal_digits(ref_data.quantity.precision);
+    auto is_spot = ref_data.external_security_id >= 10000;
+    auto price = Conversions::floatToWire(Conversions::roundPrice(create_order.price, sz_decimals, is_spot));
+    auto size = Conversions::floatToWire(Conversions::roundSize(create_order.quantity, sz_decimals));
+    auto order_2 = nlohmann::ordered_json{
+        {"a", ref_data.external_security_id},
+        {"b", is_buy},
+        {"p", price},  // XXX FIXME TODO market order ???
+        {"s", size},
+        {"r", reduce_only},
+        {"t", order_type},
+        {"c", cloid},
+    };
+    orders.emplace_back(order_2);
+    order_ids.emplace_back(order.order_id);
+  };
+  auto action = [&]() {
+    auto result = nlohmann::ordered_json{
+        {"type", "order"},
+        {"orders", orders},
+        {"grouping", "na"},
+    };
+    return result;
+  }();
+  log::warn("DEBUG action={}"sv, action.dump());
+  auto packed = pack_helper(action, now_utc, expires_after_utc);
+  auto action_2 = action.dump();
+  return {action_2, packed};
+}
+
 std::pair<std::string, std::vector<std::byte>> Encoder::create_order(
     CreateOrder const &create_order,
     server::oms::Order const &,
@@ -148,7 +188,6 @@ std::pair<std::string, std::vector<std::byte>> Encoder::create_order(
   auto price = Conversions::floatToWire(Conversions::roundPrice(create_order.price, sz_decimals, is_spot));
   auto size = Conversions::floatToWire(Conversions::roundSize(create_order.quantity, sz_decimals));
   auto action = [&]() {
-    // auto order_type = order_type_helper_2(order);
     auto order_2 = nlohmann::ordered_json{
         {"a", ref_data.external_security_id},
         {"b", is_buy},
@@ -172,7 +211,6 @@ std::pair<std::string, std::vector<std::byte>> Encoder::create_order(
   auto action_2 = action.dump();
   return {action_2, packed};
 }
-// {"action":{"type":"order","orders":[{"a":1,"b":true,"p":"1500","s":"1","r":false,"t":{"limit":{"tif":"Gtc"}},"c":"0x000300515099a47a0000010000000003"}],"grouping":"na"}
 
 std::pair<std::string, std::vector<std::byte>> Encoder::modify_order(
     ModifyOrder const &,

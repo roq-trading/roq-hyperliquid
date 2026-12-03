@@ -33,13 +33,16 @@ namespace {
 auto const NAME = "ex"sv;
 
 auto const SUPPORTS = Mask{
+    SupportType::ORDER_ACK,
+    SupportType::BATCH_ORDER,
     SupportType::CREATE_ORDER,
     SupportType::MODIFY_ORDER,
     SupportType::CANCEL_ORDER,
-    SupportType::ORDER_ACK,
 };
 
 size_t const MAX_DECODE_BUFFER_DEPTH = 2;
+
+uint64_t const REQUEST_ID = 1'000'000;
 }  // namespace
 
 // === HELPERS ===
@@ -89,18 +92,18 @@ auto get_exchange_from_coin(auto &coin, auto &settings) {
   }
 }
 
-auto encode_request_id(RequestType request_type, uint8_t user_id, uint64_t order_id) {
+auto encode_request_id(RequestType request_type, uint8_t user_id, uint64_t order_or_batch_id) {
   assert(request_type != RequestType{});
   assert(user_id != SOURCE_SELF);
-  assert(order_id <= ORDER_ID_MAX);
-  return (static_cast<uint64_t>(static_cast<uint8_t>(request_type)) << 56) | (static_cast<uint64_t>(user_id) << 48) | order_id;
+  assert(order_or_batch_id <= ORDER_ID_MAX);
+  return (static_cast<uint64_t>(static_cast<uint8_t>(request_type)) << 56) | (static_cast<uint64_t>(user_id) << 48) | order_or_batch_id;
 }
 
 auto decode_request_id(uint64_t request_id) {
   auto request_type = static_cast<RequestType>(request_id >> 56);
   auto user_id = static_cast<uint8_t>(request_id >> 48);
-  auto order_id = request_id & ORDER_ID_MAX;
-  return std::tuple{request_type, user_id, order_id};
+  auto order_or_batch_id = request_id & ORDER_ID_MAX;
+  return std::tuple{request_type, user_id, order_or_batch_id};
 }
 }  // namespace
 
@@ -127,7 +130,7 @@ WebSocket::WebSocket(Handler &handler, io::Context &context, uint16_t stream_id,
           .ping = create_metrics(shared.settings, name_, "ping"sv),
           .heartbeat = create_metrics(shared.settings, name_, "heartbeat"sv),
       },
-      account_{account}, shared_{shared} {
+      account_{account}, shared_{shared}, batch_id_{stream_id * REQUEST_ID} {
 }
 
 // server::Stream
@@ -197,16 +200,30 @@ void WebSocket::operator()(Trace<ConnectionStatus> const &event, std::string_vie
 
 // server::OrderActionStream
 
-void WebSocket::operator()(Trace<server::oms::OrderActionBatchBegin> const &) {
-  throw server::oms::NotSupported{"not supported"sv};
-}
-
-void WebSocket::operator()(Trace<server::oms::OrderActionBatchCommit> const &) {
-  throw server::oms::NotSupported{"not supported"sv};
-}
-
-void WebSocket::operator()(Trace<server::oms::OrderActionBatchRollback> const &) {
-  throw server::oms::NotSupported{"not supported"sv};
+void WebSocket::operator()(Trace<server::oms::Batch> const &event) {
+  auto &[trace_info, batch] = event;
+  auto now_utc = std::chrono::duration_cast<std::chrono::milliseconds>(trace_info.origin_create_time_utc);
+  auto expires_after_utc = now_utc + shared_.settings.rest.recv_window;
+  std::vector<uint64_t> order_ids;
+  auto [action, packed] = tools::Encoder::create_batch(batch, now_utc, expires_after_utc, order_ids);
+  auto request = account_.sign_l1_action(action, packed, now_utc, expires_after_utc);
+  auto batch_id = ++batch_id_;
+  auto id = encode_request_id(RequestType::UNDEFINED, batch.user_id, batch_id);
+  auto message = fmt::format(
+      R"({{)"
+      R"("method":"post",)"
+      R"("id":{},)"
+      R"("request":{{)"
+      R"("type":"action",)"
+      R"("payload":{})"
+      R"(}})"
+      R"(}})"sv,
+      id,
+      request);
+  log::warn(R"(DEBUG message="{}")"sv, message);
+  (*connection_).send_text(message);
+  log::warn("DEBUG adding stream_id={}, batch_id={}, user_id={}"sv, stream_id, batch_id, batch.user_id);
+  batch_orders_.emplace_back(std::make_pair(batch.user_id, std::move(order_ids)));
 }
 
 void WebSocket::operator()(
@@ -299,6 +316,7 @@ void WebSocket::operator()(Trace<web::socket::Disconnected> const &event) {
   auto &[trace_info, disconnected] = event;
   ++counter_.disconnect;
   publish(trace_info, ConnectionStatus::DISCONNECTED);
+  batch_orders_.clear();
 }
 
 void WebSocket::operator()(Trace<web::socket::Ready> const &event) {
@@ -470,83 +488,108 @@ void WebSocket::operator()(Trace<protocol::json::Notification> const &event) {
 
 void WebSocket::operator()(Trace<protocol::json::ActionError> const &event) {
   auto &[trace_info, action_error] = event;
-  log::warn("action={}"sv, action_error);
-  auto [request_type, user_id, order_id] = decode_request_id(action_error.data.id);
-  auto handle_error = [&](auto origin, auto status, auto error, auto const &text) {
-    log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
-    auto response = server::oms::Response{
-        .request_type = request_type,
-        .origin = origin,
-        .request_status = status,
-        .error = error,
-        .text = text,
-        .version = {},
-        .request_id = {},
-        .external_trace_id = {},
-        .external_order_id = {},
-        .client_order_id = {},
-        .quantity = NaN,
-        .price = NaN,
+  log::warn("DEBUG action_error={}"sv, action_error);
+  auto [request_type, user_id, order_or_batch_id] = decode_request_id(action_error.data.id);
+  log::warn("DEBUG request_type={}, user_id={}, order_or_batch_id={}"sv, request_type, user_id, order_or_batch_id);
+  auto callback = [&]([[maybe_unused]] size_t index, auto order_id) {
+    auto handle_error = [&](auto origin, auto status, auto error, auto const &text) {
+      log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
+      auto response = server::oms::Response{
+          .request_type = request_type,
+          .origin = origin,
+          .request_status = status,
+          .error = error,
+          .text = text,
+          .version = {},
+          .request_id = {},
+          .external_trace_id = {},
+          .external_order_id = {},
+          .client_order_id = {},
+          .quantity = NaN,
+          .price = NaN,
+      };
+      create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_or_batch_id);
     };
-    create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_id);
+    auto helper = [&]([[maybe_unused]] auto &order) {
+      handle_error(Origin::EXCHANGE, RequestStatus::REJECTED, Error::UNKNOWN, action_error.data.response.payload.response);
+    };
+    if (shared_.dispatcher.find_order(user_id, order_id, helper)) {
+    } else {
+      log::warn("Unexpected: user_id={}, order_id={}"sv, user_id, order_id);
+    }
   };
-  auto helper = [&]([[maybe_unused]] auto &order) {
-    handle_error(Origin::EXCHANGE, RequestStatus::REJECTED, Error::UNKNOWN, action_error.data.response.payload.response);
-  };
-  if (shared_.dispatcher.find_order(user_id, order_id, helper)) {
-  } else {
-    log::warn("Unexpected: user_id={}, order_id={}"sv, user_id, order_id);
+  switch (request_type) {
+    using enum RequestType;
+    case UNDEFINED:
+      dispatch_batch(user_id, order_or_batch_id, callback);
+      break;
+    case CREATE_ORDER:
+    case MODIFY_ORDER:
+    case CANCEL_ORDER:
+      callback(0, order_or_batch_id);
+      break;
   }
 }
 
 void WebSocket::operator()(Trace<protocol::json::ActionOrder> const &event) {
   auto &[trace_info, action_order] = event;
-  log::warn("action={}"sv, action_order);
-  // check success / failure
-  std::string_view message;
-  for (auto &item : action_order.data.response.payload.response.data.statuses) {
-    if (!std::empty(item.filled.cloid)) {  // we don't need to do anything if exchange assigned a cloid
-      return;                              // note!
-    }
-    if (!std::empty(item.error) && std::empty(message)) {
-      message = item.error;
-    }
-  }
-  if (std::empty(message)) {
-    return;
-  }
-  auto [request_type, user_id, order_id] = decode_request_id(action_order.data.id);
-  if (request_type != RequestType::CREATE_ORDER) {
-    log::fatal("Unexpected: request_type={}"sv, request_type);
-  }
-  auto handle_error = [&](auto origin, auto status, auto error, auto const &text) {
-    log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
-    auto response = server::oms::Response{
-        .request_type = request_type,
-        .origin = origin,
-        .request_status = status,
-        .error = error,
-        .text = text,
-        .version = 1,
-        .request_id = {},
-        .external_trace_id = {},
-        .external_order_id = {},
-        .client_order_id = {},
-        .quantity = NaN,
-        .price = NaN,
+  log::warn("DEBUG action_order={}"sv, action_order);
+  auto [request_type, user_id, order_or_batch_id] = decode_request_id(action_order.data.id);
+  log::warn("DEBUG request_type={}, user_id={}, order_or_batch_id={}"sv, request_type, user_id, order_or_batch_id);
+  auto callback = [&](size_t index, auto order_id) {
+    auto handle_error = [&](auto origin, auto status, auto error, auto &text) {
+      log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
+      auto response = server::oms::Response{
+          .request_type = RequestType::CREATE_ORDER,
+          .origin = origin,
+          .request_status = status,
+          .error = error,
+          .text = text,
+          .version = 1,
+          .request_id = {},
+          .external_trace_id = {},
+          .external_order_id = {},
+          .client_order_id = {},
+          .quantity = NaN,
+          .price = NaN,
+      };
+      create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_id);
     };
-    create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_id);
+    auto message = [&]() -> std::string_view {
+      if (std::size(action_order.data.response.payload.response.data.statuses) <= index) {
+        return {};
+      }
+      auto &status = action_order.data.response.payload.response.data.statuses[index];
+      if (!std::empty(status.filled.cloid)) {  // we don't need to do anything if exchange has assigned a client order id
+        return {};
+      }
+      return status.error;
+    }();
+    if (!std::empty(message)) {
+      auto helper = [&]([[maybe_unused]] auto &order) { handle_error(Origin::EXCHANGE, RequestStatus::REJECTED, Error::UNKNOWN, message); };
+      if (shared_.dispatcher.find_order(user_id, order_id, helper)) {
+      } else {
+        log::warn("Unexpected: user_id={}, order_id={}"sv, user_id, order_id);
+      }
+    }
   };
-  auto helper = [&]([[maybe_unused]] auto &order) { handle_error(Origin::EXCHANGE, RequestStatus::REJECTED, Error::UNKNOWN, message); };
-  if (shared_.dispatcher.find_order(user_id, order_id, helper)) {
-  } else {
-    log::warn("Unexpected: user_id={}, order_id={}"sv, user_id, order_id);
+  switch (request_type) {
+    using enum RequestType;
+    case UNDEFINED:
+      dispatch_batch(user_id, order_or_batch_id, callback);
+      break;
+    case CREATE_ORDER:
+      callback(0, order_or_batch_id);
+      break;
+    case MODIFY_ORDER:
+    case CANCEL_ORDER:
+      log::fatal("Unexpected: request_type={}"sv, request_type);
   }
 }
 
 void WebSocket::operator()(Trace<protocol::json::ActionCancel> const &event) {
   auto &[trace_info, action_cancel] = event;
-  log::warn("action={}"sv, action_cancel);
+  log::warn("DEBUG action_cancel={}"sv, action_cancel);
   // check success / failure
   std::string_view statuses = action_cancel.data.response.payload.response.data.statuses;
   // note! we can't parse the response because they use different types for success and failure
@@ -556,7 +599,8 @@ void WebSocket::operator()(Trace<protocol::json::ActionCancel> const &event) {
   }
   // XXX FIXME TODO parse statuses => message
   auto message = statuses;
-  auto [request_type, user_id, order_id] = decode_request_id(action_cancel.data.id);
+  auto [request_type, user_id, order_or_batch_id] = decode_request_id(action_cancel.data.id);
+  log::warn("DEBUG request_type={}, user_id={}, order_or_batch_id={}"sv, request_type, user_id, order_or_batch_id);
   if (request_type != RequestType::CANCEL_ORDER) {
     log::fatal("Unexpected: request_type={}"sv, request_type);
   }
@@ -576,12 +620,12 @@ void WebSocket::operator()(Trace<protocol::json::ActionCancel> const &event) {
         .quantity = NaN,
         .price = NaN,
     };
-    create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_id);
+    create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_or_batch_id);
   };
   auto helper = [&]([[maybe_unused]] auto &order) { handle_error(Origin::EXCHANGE, RequestStatus::REJECTED, Error::UNKNOWN, message); };
-  if (shared_.dispatcher.find_order(user_id, order_id, helper)) {
+  if (shared_.dispatcher.find_order(user_id, order_or_batch_id, helper)) {
   } else {
-    log::warn("Unexpected: user_id={}, order_id={}"sv, user_id, order_id);
+    log::warn("Unexpected: user_id={}, order_id={}"sv, user_id, order_or_batch_id);
   }
 }
 
@@ -590,6 +634,23 @@ void WebSocket::operator()(Trace<protocol::json::ActionCancel> const &event) {
 void WebSocket::send_ping() {
   auto message = R"({"method":"ping"})";
   (*connection_).send_text(message);
+}
+
+template <typename Callback>
+void WebSocket::dispatch_batch(uint8_t user_id, uint32_t batch_id, Callback callback) {
+  if (std::empty(batch_orders_)) {
+    log::warn("Unexpected"sv);
+  } else {
+    auto &[user_id_2, order_ids] = batch_orders_.front();
+    if (user_id != user_id_2) {  // broken chain?
+      log::fatal("Unexpected: user_id={}/{}, order_ids=[{}]"sv, user_id, user_id_2, order_ids);
+    }
+    for (size_t i = 0; i < std::size(order_ids); ++i) {
+      callback(i, order_ids[i]);
+    }
+    log::warn("DEBUG removing stream_id={}, batch_id={}, user_id={}"sv, stream_id, batch_id, user_id);
+    batch_orders_.pop_front();
+  }
 }
 
 void WebSocket::parse(TraceInfo const &trace_info, std::string_view const &message) {
