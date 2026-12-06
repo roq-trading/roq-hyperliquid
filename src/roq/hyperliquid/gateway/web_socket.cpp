@@ -226,9 +226,9 @@ void WebSocket::operator()(Trace<server::oms::Batch> const &event) {
   batch_orders_.emplace_back(std::make_pair(batch.user_id, std::move(order_ids)));
 }
 
-void WebSocket::operator()(
-    Trace<CreateOrder> const &event, server::oms::Order const &order, server::oms::RefData const &ref_data, std::string_view const &request_id) {
-  auto &[trace_info, create_order] = event;
+void WebSocket::operator()(Trace<server::oms::Create> const &event) {
+  auto &[trace_info, create] = event;
+  auto &[order, ref_data, create_order, request_id] = create;
   auto now_utc = std::chrono::duration_cast<std::chrono::milliseconds>(trace_info.origin_create_time_utc);
   auto expires_after_utc = now_utc + shared_.settings.rest.recv_window;
   auto [action, packed] = tools::Encoder::create_order(create_order, order, ref_data, request_id, now_utc, expires_after_utc);
@@ -249,13 +249,9 @@ void WebSocket::operator()(
   (*connection_).send_text(message);
 }
 
-void WebSocket::operator()(
-    Trace<ModifyOrder> const &event,
-    server::oms::Order const &order,
-    server::oms::RefData const &ref_data,
-    std::string_view const &request_id,
-    std::string_view const &previous_request_id) {
-  auto &[trace_info, modify_order] = event;
+void WebSocket::operator()(Trace<server::oms::Modify> const &event) {
+  auto &[trace_info, modify] = event;
+  auto &[order, ref_data, modify_order, request_id, previous_request_id] = modify;
   auto now_utc = std::chrono::duration_cast<std::chrono::milliseconds>(trace_info.origin_create_time_utc);
   auto expires_after_utc = now_utc + shared_.settings.rest.recv_window;
   auto [action, packed] = tools::Encoder::modify_order(modify_order, order, ref_data, request_id, previous_request_id, now_utc, expires_after_utc);
@@ -276,13 +272,9 @@ void WebSocket::operator()(
   (*connection_).send_text(message);
 }
 
-void WebSocket::operator()(
-    Trace<CancelOrder> const &event,
-    server::oms::Order const &order,
-    server::oms::RefData const &ref_data,
-    std::string_view const &request_id,
-    std::string_view const &previous_request_id) {
-  auto &[trace_info, cancel_order] = event;
+void WebSocket::operator()(Trace<server::oms::Cancel> const &event) {
+  auto &[trace_info, cancel] = event;
+  auto &[order, ref_data, cancel_order, request_id, previous_request_id] = cancel;
   auto now_utc = std::chrono::duration_cast<std::chrono::milliseconds>(trace_info.origin_create_time_utc);
   auto expires_after_utc = now_utc + shared_.settings.rest.recv_window;
   auto [action, packed] = tools::Encoder::cancel_order(cancel_order, order, ref_data, request_id, previous_request_id, now_utc, expires_after_utc);

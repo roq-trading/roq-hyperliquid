@@ -136,7 +136,7 @@ std::pair<std::string, std::vector<std::byte>> Encoder::create_batch(
     server::oms::Batch const &batch, std::chrono::milliseconds now_utc, std::chrono::milliseconds expires_after_utc, std::vector<uint64_t> &order_ids) {
   log::warn("DEBUG batch={}"sv, batch);
   auto orders = nlohmann::ordered_json();
-  for (auto &item : batch.create_request) {
+  for (auto &item : batch.create) {
     auto &[order, ref_data, create_order, request_id] = item;
     auto is_buy = is_buy_helper(create_order.side);
     auto reduce_only = create_order.execution_instructions.has(ExecutionInstruction::DO_NOT_INCREASE);
