@@ -211,7 +211,7 @@ void OrderEntry::operator()(Trace<server::oms::Cancel> const &event) {
   cancel_order(event);
 }
 
-void OrderEntry::operator()(Trace<CancelAllOrders> const &, [[maybe_unused]] std::string_view const &request_id) {
+void OrderEntry::operator()(Trace<server::oms::CancelAll> const &) {
   throw server::oms::NotSupported{"not supported"sv};
 }
 

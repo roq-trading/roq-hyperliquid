@@ -295,7 +295,7 @@ void WebSocket::operator()(Trace<server::oms::Cancel> const &event) {
   (*connection_).send_text(message);
 }
 
-void WebSocket::operator()(Trace<CancelAllOrders> const &, [[maybe_unused]] std::string_view const &request_id) {
+void WebSocket::operator()(Trace<server::oms::CancelAll> const &) {
   throw server::oms::NotSupported{"not supported"sv};
 }
 
