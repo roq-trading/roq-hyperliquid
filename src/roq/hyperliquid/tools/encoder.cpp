@@ -134,7 +134,6 @@ auto pack_helper(auto &action, auto now_utc, auto expires_after_utc) {
 
 std::pair<std::string, std::vector<std::byte>> Encoder::create_batch(
     server::oms::Batch const &batch, std::chrono::milliseconds now_utc, std::chrono::milliseconds expires_after_utc, std::vector<uint64_t> &order_ids) {
-  log::warn("DEBUG batch={}"sv, batch);
   auto orders = nlohmann::ordered_json();
   for (auto &item : batch.create) {
     auto &[order, ref_data, create_order, request_id] = item;
@@ -166,7 +165,6 @@ std::pair<std::string, std::vector<std::byte>> Encoder::create_batch(
     };
     return result;
   }();
-  log::warn("DEBUG action={}"sv, action.dump());
   auto packed = pack_helper(action, now_utc, expires_after_utc);
   auto action_2 = action.dump();
   return {action_2, packed};

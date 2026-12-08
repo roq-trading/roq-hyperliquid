@@ -259,7 +259,6 @@ void OrderEntry::get_spot_clearing_house_state(TraceInfo const &) {
         .body = body,
         .quality_of_service = {},
     };
-    // log::warn("DEBUG request={}"sv, request);
     auto callback = [this](auto &event, [[maybe_unused]] auto &request_id) { get_spot_clearing_house_state_ack(event); };
     (*connection_)(request, callback, "spot-clearing-house-state"sv);
   });
@@ -272,7 +271,6 @@ void OrderEntry::get_spot_clearing_house_state_ack(Trace<web::rest::Response> co
       log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
     };
     auto handle_success = [&](auto &body) {
-      // log::warn("DEBUG {}"sv, body);
       protocol::json::GetSpotClearingHouseStateAck spot_clearing_house_state_ack{body, decode_buffer_};
       create_trace_and_dispatch_2(trace_info, spot_clearing_house_state_ack);
     };
@@ -284,7 +282,6 @@ void OrderEntry::get_spot_clearing_house_state_ack(Trace<web::rest::Response> co
 void OrderEntry::operator()(Trace<protocol::json::GetSpotClearingHouseStateAck> const &event) {
   auto &[trace_info, spot_clearing_house_state_ack] = event;
   log::info<4>("spot_clearing_house_state_ack={}"sv, spot_clearing_house_state_ack);
-  // log::warn("DEBUG spot_clearing_house_state_ack={}"sv, spot_clearing_house_state_ack);
 }
 
 // clearing-house-state
@@ -311,7 +308,6 @@ void OrderEntry::get_clearing_house_state(TraceInfo const &, size_t index) {
         .body = body,
         .quality_of_service = {},
     };
-    // log::warn("DEBUG request={}"sv, request);
     auto callback = [this, index = index](auto &event, [[maybe_unused]] auto &request_id) { get_clearing_house_state_ack(event, index); };
     (*connection_)(request, callback, "clearing-house-state"sv);
   });
@@ -325,7 +321,6 @@ void OrderEntry::get_clearing_house_state_ack(Trace<web::rest::Response> const &
       log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
     };
     auto handle_success = [&](auto &body) {
-      // log::warn("DEBUG {}"sv, body);
       protocol::json::GetClearingHouseStateAck clearing_house_state_ack{body, decode_buffer_};
       create_trace_and_dispatch_2(trace_info, clearing_house_state_ack, index);
       auto next_index = index + 1;
@@ -344,7 +339,6 @@ void OrderEntry::get_clearing_house_state_ack(Trace<web::rest::Response> const &
 void OrderEntry::operator()(Trace<protocol::json::GetClearingHouseStateAck> const &event, [[maybe_unused]] size_t index) {
   auto &[trace_info, clearing_house_state_ack] = event;
   log::info<4>("clearing_house_state_ack={}"sv, clearing_house_state_ack);
-  // log::warn("DEBUG clearing_house_state_ack={}"sv, clearing_house_state_ack);
 }
 
 // open-orders
@@ -371,7 +365,6 @@ void OrderEntry::get_open_orders(TraceInfo const &, size_t index) {
         .body = body,
         .quality_of_service = {},
     };
-    // log::warn("DEBUG request={}"sv, request);
     auto callback = [this, index = index](auto &event, [[maybe_unused]] auto &request_id) { get_open_orders_ack(event, index); };
     (*connection_)(request, callback, "open-orders"sv);
   });
@@ -385,7 +378,6 @@ void OrderEntry::get_open_orders_ack(Trace<web::rest::Response> const &event, si
       log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
     };
     auto handle_success = [&](auto &body) {
-      // log::warn("DEBUG {}"sv, body);
       protocol::json::GetOpenOrdersAck open_orders_ack{body, decode_buffer_};
       create_trace_and_dispatch_2(trace_info, open_orders_ack, index);
       auto next_index = index + 1;
@@ -405,7 +397,6 @@ void OrderEntry::operator()(Trace<protocol::json::GetOpenOrdersAck> const &event
   auto &[trace_info, open_orders_ack] = event;
   log::info<4>("open_orders_ack={}"sv, open_orders_ack);
   for (auto &item : open_orders_ack.data) {
-    // log::warn("DEBUG item={}"sv, item);
     auto exchange = get_exchange_from_coin(item.coin, shared_.settings);
     auto external_order_id = fmt::format("{}"sv, item.oid);
     auto client_order_id = protocol::json::get_client_order_id(item.cloid);
@@ -448,7 +439,6 @@ void OrderEntry::operator()(Trace<protocol::json::GetOpenOrdersAck> const &event
         .update_type = UpdateType::SNAPSHOT,
         .sending_time_utc = {},
     };
-    // log::warn("DEBUG order_update={}"sv, order_update);
     create_trace_and_dispatch(shared_.dispatcher, trace_info, order_update, stream_id);
   }
 }
@@ -481,7 +471,6 @@ void OrderEntry::get_order_status(TraceInfo const &, std::string_view const &cli
         .body = body,
         .quality_of_service = {},
     };
-    log::warn("DEBUG request={}"sv, request);
     auto callback = [this](auto &event, [[maybe_unused]] auto &request_id) { get_order_status_ack(event); };
     (*connection_)(request, callback, "open-orders"sv);
   });
@@ -494,7 +483,6 @@ void OrderEntry::get_order_status_ack(Trace<web::rest::Response> const &event) {
       log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
     };
     auto handle_success = [&](auto &body) {
-      log::warn("DEBUG {}"sv, body);
       protocol::json::GetOrderStatusAck order_status_ack{body, decode_buffer_};
       create_trace_and_dispatch_2(trace_info, order_status_ack);
     };
@@ -516,7 +504,6 @@ void OrderEntry::operator()(Trace<protocol::json::GetOrderStatusAck> const &even
   auto &[trace_info, order_status_ack] = event;
   log::info<4>("order_status_ack={}"sv, order_status_ack);
   auto &item = order_status_ack.order.order;
-  // log::warn("DEBUG item={}"sv, item);
   auto exchange = get_exchange_from_coin(item.coin, shared_.settings);
   auto external_order_id = fmt::format("{}"sv, item.oid);
   auto client_order_id = protocol::json::get_client_order_id(item.cloid);
@@ -559,7 +546,6 @@ void OrderEntry::operator()(Trace<protocol::json::GetOrderStatusAck> const &even
       .update_type = UpdateType::SNAPSHOT,
       .sending_time_utc = {},
   };
-  // log::warn("DEBUG order_update={}"sv, order_update);
   create_trace_and_dispatch(shared_.dispatcher, trace_info, order_update, stream_id);
 }
 
@@ -587,7 +573,6 @@ void OrderEntry::get_user_fills(TraceInfo const &, size_t index) {
         .body = body,
         .quality_of_service = {},
     };
-    // log::warn("DEBUG request={}"sv, request);
     auto callback = [this, index = index](auto &event, [[maybe_unused]] auto &request_id) { get_user_fills_ack(event, index); };
     (*connection_)(request, callback, "user-fills"sv);
   });
@@ -601,7 +586,6 @@ void OrderEntry::get_user_fills_ack(Trace<web::rest::Response> const &event, siz
       log::warn(R"(origin={}, error={}, status={}, text="{}")"sv, origin, error, status, text);
     };
     auto handle_success = [&](auto &body) {
-      // log::warn("DEBUG {}"sv, body);
       protocol::json::GetUserFillsAck user_fills_ack{body, decode_buffer_};
       create_trace_and_dispatch_2(trace_info, user_fills_ack, index);
       auto next_index = index + 1;
@@ -647,14 +631,12 @@ void OrderEntry::create_order(Trace<server::oms::Create> const &event) {
         auto version = 1;
         create_order_ack(event, user_id, order_id, version);
       };
-      // log::warn(R"(DEBUG request="{}")"sv, request);
       (*connection_)(request, callback, request_id);
     };
     auto now_utc = std::chrono::duration_cast<std::chrono::milliseconds>(trace_info.origin_create_time_utc);
     auto expires_after_utc = now_utc + shared_.settings.rest.recv_window;
     auto [action, packed] = tools::Encoder::create_order(create_order, order, ref_data, request_id, now_utc, expires_after_utc);
     auto request = account_.sign_l1_action(action, packed, now_utc, expires_after_utc);
-    log::warn("DEBUG request={}"sv, request);
     send_request(request);
   });
 }
@@ -681,7 +663,6 @@ void OrderEntry::create_order_ack(Trace<web::rest::Response> const &event, uint8
       create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_id);
     };
     auto handle_success = [&](auto &body) {
-      log::warn(R"(DEBUG body="{}")"sv, body);
       auto log_message = [&]() { log::warn(R"(*** PLEASE REPORT *** message="{}")"sv, body); };
       auto handle_error_2 = [&](auto &text) { handle_error(Origin::EXCHANGE, RequestStatus::FAILED, Error::UNKNOWN, text); };
       auto handle_success_2 = [&](auto &event_2) {
@@ -735,7 +716,6 @@ void OrderEntry::modify_order(Trace<server::oms::Modify> const &event) {
       };
       auto callback = [this, user_id = order.user_id, order_id = order.order_id, version = modify_order.version](
                           auto &event, [[maybe_unused]] auto &request_id) { modify_order_ack(event, user_id, order_id, version); };
-      log::warn(R"(DEBUG request="{}")"sv, request);
       (*connection_)(request, callback, request_id);
     };
     auto now_utc = std::chrono::duration_cast<std::chrono::milliseconds>(trace_info.origin_create_time_utc);
@@ -768,7 +748,6 @@ void OrderEntry::modify_order_ack(Trace<web::rest::Response> const &event, uint8
       create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_id);
     };
     auto handle_success = [&](auto &body) {
-      log::warn(R"(DEBUG body="{}")"sv, body);
       protocol::json::ModifyOrderAck cancel_order_ack{body, decode_buffer_};
       Trace event_2{event, cancel_order_ack};
       (*this)(event_2, user_id, order_id, version);
@@ -801,7 +780,6 @@ void OrderEntry::cancel_order(Trace<server::oms::Cancel> const &event) {
       };
       auto callback = [this, user_id = order.user_id, order_id = order.order_id, version = cancel_order.version](
                           auto &event, [[maybe_unused]] auto &request_id) { cancel_order_ack(event, user_id, order_id, version); };
-      // log::warn(R"(DEBUG request="{}")"sv, request);
       (*connection_)(request, callback, request_id);
     };
     auto now_utc = std::chrono::duration_cast<std::chrono::milliseconds>(trace_info.origin_create_time_utc);
@@ -834,7 +812,6 @@ void OrderEntry::cancel_order_ack(Trace<web::rest::Response> const &event, uint8
       create_trace_and_dispatch(shared_.dispatcher, trace_info, response, stream_id, user_id, order_id);
     };
     auto handle_success = [&](auto &body) {
-      log::warn(R"(DEBUG body="{}")"sv, body);
       auto log_message = [&]() { log::warn(R"(*** PLEASE REPORT *** message="{}")"sv, body); };
       auto handle_error_2 = [&](auto &text) { handle_error(Origin::EXCHANGE, RequestStatus::FAILED, Error::UNKNOWN, text); };
       auto handle_success_2 = [&](auto &event_2) {

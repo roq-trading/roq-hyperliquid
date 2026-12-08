@@ -220,7 +220,6 @@ void WebSocket::operator()(Trace<server::oms::Batch> const &event) {
       R"(}})"sv,
       id,
       request);
-  log::warn(R"(DEBUG message="{}")"sv, message);
   (*connection_).send_text(message);
   log::warn("DEBUG adding stream_id={}, batch_id={}, user_id={}"sv, stream_id, batch_id, batch.user_id);
   batch_orders_.emplace_back(std::make_pair(batch.user_id, std::move(order_ids)));
@@ -245,7 +244,6 @@ void WebSocket::operator()(Trace<server::oms::Create> const &event) {
       R"(}})"sv,
       id,
       request);
-  log::warn(R"(DEBUG message="{}")"sv, message);
   (*connection_).send_text(message);
 }
 
@@ -268,7 +266,6 @@ void WebSocket::operator()(Trace<server::oms::Modify> const &event) {
       R"(}})"sv,
       id,
       request);
-  log::warn(R"(DEBUG message="{}")"sv, message);
   (*connection_).send_text(message);
 }
 
@@ -291,7 +288,6 @@ void WebSocket::operator()(Trace<server::oms::Cancel> const &event) {
       R"(}})"sv,
       id,
       request);
-  log::warn(R"(DEBUG message="{}")"sv, message);
   (*connection_).send_text(message);
 }
 
@@ -411,7 +407,6 @@ void WebSocket::operator()(Trace<protocol::json::OrderUpdates> const &event) {
     auto &[trace_info, order_updates] = event;
     log::info<2>("order_updates={}"sv, order_updates);
     for (auto &item : order_updates.data) {
-      // log::warn("DEBUG item={}"sv, item);
       auto exchange = get_exchange_from_coin(item.order.coin, shared_.settings);
       auto external_order_id = fmt::format("{}"sv, item.order.oid);
       auto client_order_id = protocol::json::get_client_order_id(item.order.cloid);
@@ -467,7 +462,6 @@ void WebSocket::operator()(Trace<protocol::json::OrderUpdates> const &event) {
           .update_type = UpdateType::INCREMENTAL,
           .sending_time_utc = {},
       };
-      log::warn("DEBUG order_update={}"sv, order_update);
       create_trace_and_dispatch(shared_.dispatcher, trace_info, order_update, stream_id);
     }
   });
@@ -480,7 +474,7 @@ void WebSocket::operator()(Trace<protocol::json::Notification> const &event) {
 
 void WebSocket::operator()(Trace<protocol::json::ActionError> const &event) {
   auto &[trace_info, action_error] = event;
-  log::warn("DEBUG action_error={}"sv, action_error);
+  log::info<2>("action_error={}"sv, action_error);
   auto [request_type, user_id, order_or_batch_id] = decode_request_id(action_error.data.id);
   log::warn("DEBUG request_type={}, user_id={}, order_or_batch_id={}"sv, request_type, user_id, order_or_batch_id);
   auto callback = [&]([[maybe_unused]] size_t index, auto order_id) {
@@ -525,7 +519,7 @@ void WebSocket::operator()(Trace<protocol::json::ActionError> const &event) {
 
 void WebSocket::operator()(Trace<protocol::json::ActionOrder> const &event) {
   auto &[trace_info, action_order] = event;
-  log::warn("DEBUG action_order={}"sv, action_order);
+  log::info<2>("action_order={}"sv, action_order);
   auto [request_type, user_id, order_or_batch_id] = decode_request_id(action_order.data.id);
   log::warn("DEBUG request_type={}, user_id={}, order_or_batch_id={}"sv, request_type, user_id, order_or_batch_id);
   auto callback = [&](size_t index, auto order_id) {
@@ -581,7 +575,7 @@ void WebSocket::operator()(Trace<protocol::json::ActionOrder> const &event) {
 
 void WebSocket::operator()(Trace<protocol::json::ActionCancel> const &event) {
   auto &[trace_info, action_cancel] = event;
-  log::warn("DEBUG action_cancel={}"sv, action_cancel);
+  log::info<2>("action_cancel={}"sv, action_cancel);
   // check success / failure
   std::string_view statuses = action_cancel.data.response.payload.response.data.statuses;
   // note! we can't parse the response because they use different types for success and failure

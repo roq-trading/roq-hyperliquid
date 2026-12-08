@@ -263,7 +263,7 @@ void MarketData::operator()(Trace<protocol::json::SubscriptionResponse> const &e
 void MarketData::operator()(Trace<protocol::json::BBO> const &event) {
   profile_.bbo([&]() {
     auto &[trace_info, bbo] = event;
-    log::info<2>("bbo={}"sv, bbo);
+    log::info<4>("bbo={}"sv, bbo);
     (*connection_).touch(trace_info.source_receive_time);
     if (std::size(bbo.data.bbo) == 2) {
       auto exchange = get_exchange_from_coin(bbo.data.coin, shared_.settings);
@@ -293,7 +293,7 @@ void MarketData::operator()(Trace<protocol::json::BBO> const &event) {
 void MarketData::operator()(Trace<protocol::json::L2Book> const &event) {
   profile_.bbo([&]() {
     auto &[trace_info, l2book] = event;
-    log::info<2>("l2book={}"sv, l2book);
+    log::info<4>("l2book={}"sv, l2book);
     (*connection_).touch(trace_info.source_receive_time);
     auto helper = [&](auto &result, auto &item) {
       auto mbp_update = MBPUpdate{
@@ -342,7 +342,7 @@ void MarketData::operator()(Trace<protocol::json::L2Book> const &event) {
 void MarketData::operator()(Trace<protocol::json::Trades> const &event) {
   profile_.trades([&]() {
     auto &[trace_info, trades] = event;
-    log::info<2>("trades={}"sv, trades);
+    log::info<4>("trades={}"sv, trades);
     (*connection_).touch(trace_info.source_receive_time);
     std::chrono::nanoseconds time = {};
     std::string_view coin;
@@ -389,7 +389,7 @@ void MarketData::operator()(Trace<protocol::json::Trades> const &event) {
 void MarketData::operator()(Trace<protocol::json::ActiveAssetCtx> const &event) {
   profile_.active_asset_ctx([&]() {
     auto &[trace_info, active_asset_ctx] = event;
-    log::info<2>("active_asset_ctx={}"sv, active_asset_ctx);
+    log::info<4>("active_asset_ctx={}"sv, active_asset_ctx);
     (*connection_).touch(trace_info.source_receive_time);
     std::array<Statistics, 4> statistics{{
         {

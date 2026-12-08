@@ -378,7 +378,6 @@ void DropCopy::operator()(Trace<protocol::json::OrderUpdates> const &event) {
     auto &[trace_info, order_updates] = event;
     log::info<2>("order_updates={}"sv, order_updates);
     for (auto &item : order_updates.data) {
-      // log::warn("DEBUG item={}"sv, item);
       auto exchange = get_exchange_from_coin(item.order.coin, shared_.settings);
       auto external_order_id = fmt::format("{}"sv, item.order.oid);
       auto client_order_id = protocol::json::get_client_order_id(item.order.cloid);
@@ -434,7 +433,6 @@ void DropCopy::operator()(Trace<protocol::json::OrderUpdates> const &event) {
           .update_type = UpdateType::INCREMENTAL,
           .sending_time_utc = {},
       };
-      log::warn("DEBUG order_update={}"sv, order_update);
       create_trace_and_dispatch(shared_.dispatcher, trace_info, order_update, stream_id);
     }
   });
@@ -472,7 +470,6 @@ void DropCopy::subscribe(std::string_view const &type) {
       R"(}})"sv,
       type,
       account_.get_key());
-  // log::warn("DEBUG {}"sv, message);
   (*connection_).send_text(message);
 }
 
@@ -570,7 +567,6 @@ void DropCopy::check_stale_orders(TraceInfo const &trace_info) {
 
 void DropCopy::parse(TraceInfo const &trace_info, std::string_view const &message) {
   profile_.parse([&]() {
-    // log::warn("DEBUG {}"sv, message);
     auto log_message = [&]() { log::warn(R"(*** PLEASE REPORT *** message="{}")"sv, message); };
     try {
       if (!protocol::json::Parser::dispatch(*this, message, decode_buffer_, trace_info, shared_.settings.app.disable_strict_parsing)) {

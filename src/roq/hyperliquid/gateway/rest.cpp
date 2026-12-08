@@ -259,7 +259,6 @@ void Rest::get_spot_meta_ack(Trace<web::rest::Response> const &event, uint32_t s
       download_.retry(STATE);
     };
     auto handle_success = [&](auto &body) {
-      // log::warn("DEBUG spot_meta={}"sv, body);
       if (download_.skip(sequence, STATE)) {
         log::info("Download state={} has already been processed"sv, STATE);
       } else {
@@ -366,7 +365,6 @@ void Rest::get_perp_dexs_ack(Trace<web::rest::Response> const &event, uint32_t s
       download_.retry(STATE);
     };
     auto handle_success = [&](auto &body) {
-      // log::warn("DEBUG perp_dexs={}"sv, body);
       if (download_.skip(sequence, STATE)) {
         log::info("Download state={} has already been processed"sv, STATE);
       } else {
@@ -386,7 +384,6 @@ void Rest::operator()(Trace<protocol::json::GetPerpDexsAck> const &event) {
   for (size_t i = 0; i < std::size(perp_dexs_ack.data); ++i) {
     auto &item = perp_dexs_ack.data[i];
     auto asset_id_offset = static_cast<int32_t>(i * OFFSET_DEX);
-    // log::warn("DEBUG item={}"sv, item);
     for (auto &item_2 : shared_.dex) {
       if (item_2.name == item.name) {
         if (item_2.asset_id_offset != asset_id_offset) {
@@ -449,7 +446,6 @@ void Rest::get_meta_ack(Trace<web::rest::Response> const &event, uint32_t sequen
       download_.retry(STATE);
     };
     auto handle_success = [&](auto &body) {
-      // log::warn("DEBUG meta={}"sv, body);
       if (download_.skip(sequence, STATE)) {
         log::info("Download state={} has already been processed"sv, STATE);
       } else {
