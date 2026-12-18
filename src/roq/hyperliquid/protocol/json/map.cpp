@@ -9,10 +9,6 @@ using namespace std::literals;
 namespace roq {
 
 namespace {
-server::tools::LogOnce LOG_ONCE{"Map"sv};
-}
-
-namespace {
 template <typename... Args>
 using Helper = detail::MapHelper<Args...>;
 }
